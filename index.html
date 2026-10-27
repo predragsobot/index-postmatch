@@ -948,6 +948,24 @@ function buildStatsFromNacsport(instances){
   extra.ball_opp = secToMMSS(oppPossSec);
   extra.ball_neutral = secToMMSS(outOfPlaySec);
 
+  /* --- Counter Attacks / Final 3rd, Trigger Press Recoveries, Repress Recoveries ---
+     (case-insensitive match on code + labels, same logic as the earlier importer) */
+  const rowsCI = (code, need=[], any=null)=> instances.filter(x=>{
+    if((x.code||'').toLowerCase()!==code) return false;
+    const L = x.labels.map(l=>(l||'').toLowerCase());
+    return need.every(n=>L.includes(n)) && (!any || any.some(a=>L.includes(a)));
+  });
+  const overlapCI = (list, other)=> list.filter(a=>other.some(b=>a.start<b.end && a.end>b.start)).length;
+  // Attack + Counter, then Right/Central/Left (Att 3rd) -> counter attack that reached the final third
+  own.counter_final3rd = overlapCI(rowsCI('attack',['counter']), rowsCI('att 3rd'));
+  opp.counter_final3rd = overlapCI(rowsCI('defense',['counter']), rowsCI('opp att 3rd'));
+  // own team: Defense + Triggers (+ Press) + Recoveries ; opponent: Attack + Triggers (+ Press) + Recoveries
+  own.trigger_press_recoveries = rowsCI('defense',['triggers','recoveries']).length;
+  opp.trigger_press_recoveries = rowsCI('attack',['triggers','recoveries']).length;
+  // Re-press that ended in a recovery
+  own.repress_recoveries = rowsCI('defense',['re-press'],['recoveries','2nd recoveries']).length;
+  opp.repress_recoveries = rowsCI('attack',['re-press'],['recoveries','2nd recoveries']).length;
+
   const scoreHome = own.goal + own.goal_ca;
   const scoreAway = opp.goal + opp.goal_ca;
 
