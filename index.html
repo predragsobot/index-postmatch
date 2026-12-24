@@ -362,6 +362,28 @@ table.szn tr.avg-row td{font-weight:800; border-top:2px solid var(--blue); borde
   .printable{position:absolute; top:0; left:0; width:100%; border-radius:0;}
   @page{size: A4 landscape; margin:8mm;}
 }
+
+/* ---------- MY CHART ---------- */
+.cc-list{display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:4px 14px; max-height:260px; overflow:auto; border:1px solid #E7EBF0; border-radius:10px; padding:10px; margin-bottom:12px;}
+.cc-list label{display:flex; gap:8px; align-items:flex-start; margin:0; padding:3px 0; font-weight:500; font-size:13px; cursor:pointer;}
+.cc-list input{width:auto; margin:2px 0 0;}
+.cc-list .cc-group{grid-column:1/-1; font-size:12px; font-weight:700; margin-top:6px;}
+.cc-tools{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;}
+.cc-tools .btn{padding:6px 10px; font-size:12px;}
+.cc-chart{margin-bottom:14px; padding:14px 16px;}
+.cc-row{display:grid; grid-template-columns:170px 1fr; gap:10px; align-items:center; padding:5px 0; border-top:1px solid var(--navy-700); break-inside:avoid;}
+.cc-name{font-size:12px; font-weight:700;}
+.cc-name small{display:block; color:var(--ink-dim); font-weight:400;}
+.cc-bar{display:flex; align-items:center; gap:8px; height:15px;}
+.cc-track{flex:1; height:10px;}
+.cc-track div{height:100%; border-radius:3px;}
+.cc-bar span{width:52px; text-align:right; font-size:12px; font-weight:700;}
+#customWrap.export-light .dark-page{background:#fff; color:#0A1F3D;}
+.export-light .cc-row{border-top-color:#E3E7ED;}
+.export-light .cc-name small{color:#5B7091;}
+.export-light .cc-a{background:#1C56C7 !important;}
+.export-light .cc-b{background:#94A0AC !important;}
+@media print{ #ccPicker{display:none !important;} #customWrap, #customWrap *{-webkit-print-color-adjust:exact; print-color-adjust:exact;} }
 </style>
 </head>
 <body>
@@ -375,6 +397,7 @@ table.szn tr.avg-row td{font-weight:800; border-top:2px solid var(--blue); borde
     <button class="tab" data-view="report">Report</button>
     <button class="tab" data-view="opponents">Opponents</button>
     <button class="tab" data-view="seasonstats">Season Stats</button>
+    <button class="tab" data-view="mychart">My Chart</button>
     <button class="tab" data-view="history">History</button>
   </div>
   <div style="flex:1;"></div>
@@ -518,6 +541,35 @@ table.szn tr.avg-row td{font-weight:800; border-top:2px solid var(--blue); borde
     <button class="btn secondary" onclick="exportImage('seasonWrap','season-stats')">⬇ Export as JPEG</button>
   </div>
   <div id="seasonWrap" class="printable"><div class="empty">No games played yet.</div></div>
+</div>
+
+<!-- MY CHART -->
+<div class="view" id="view-mychart">
+  <div class="card" id="ccPicker">
+    <h2>My Chart</h2>
+    <div class="sub">Pick the matches and what you want to compare, then click Make Chart.</div>
+    <label>Matches</label>
+    <div class="cc-tools">
+      <button class="btn secondary" onclick="ccSelectGames('all')">All</button>
+      <button class="btn secondary" onclick="ccSelectGames('last5')">Last 5</button>
+      <button class="btn secondary" onclick="ccSelectGames('none')">None</button>
+    </div>
+    <div class="cc-list" id="ccGames"></div>
+    <label>What to show</label>
+    <div class="cc-list" id="ccMetrics"></div>
+    <label>Teams</label>
+    <select id="ccSide">
+      <option value="both">Us and opponent</option>
+      <option value="own">Only us</option>
+      <option value="opp">Only opponent</option>
+    </select>
+    <button class="btn" onclick="ccDraw()">Make Chart</button>
+  </div>
+  <div class="actions-bar">
+    <button class="btn secondary" onclick="exportPDF('customWrap')">⬇ Export to PDF</button>
+    <button class="btn secondary" onclick="exportImage('customWrap','my-chart')">⬇ Export as JPEG</button>
+  </div>
+  <div id="customWrap" class="printable"><div class="empty">No chart yet.</div></div>
 </div>
 
 <!-- HISTORY -->
@@ -1573,6 +1625,98 @@ function renderSeasonStats(){
     </table>
   </div>`;
 }
+
+/* ============== MY CHART (selected matches + selected values) ============== */
+function ccMetricList(){
+  const side = (g,s)=> s==='own'? g.own : g.opp;
+  const idx = (g,s)=> s==='own'?0:1;
+  const sum = (o,keys)=> keys.reduce((a,k)=>a+v(o,k),0);
+  const shotKeys = ['harmless_shot','dangerous_shot','highly_dangerous_shot','certain_goal_shot','goal','goal_ca'];
+  const passes = (g,s)=>{
+    const R = computeReport(g), X = g.extra||{};
+    const at = Number(X['ref_pass_'+s+'_att']), ok = Number(X['ref_pass_'+s+'_ok']);
+    return calcPasses(s==='own'?R.ownSec:R.oppSec, s==='own'?R.possOwn:R.possOpp,
+      X['pass2_'+s+'_tempo']||'normal', X['pass2_'+s+'_acc']||'same', (at>0&&ok>=0&&ok<=at)?{att:at,ok}:null);
+  };
+  const m = (group,id,label,get,fmt)=>({group,id,label,get,fmt:fmt||(x=>String(Math.round(x*100)/100))});
+  const r0 = x=>String(Math.round(x));
+  const list = [
+    m('Index','w','Weighted index',(g,s)=>{const R=computeReport(g); return s==='own'?R.ownWeighted:R.oppWeighted;},r0),
+    m('Index','t','Total index',(g,s)=>{const R=computeReport(g); return s==='own'?R.ownTotal:R.oppTotal;},r0),
+    m('Index','ia','Attack index',(g,s)=>{const R=computeReport(g); return s==='own'?R.ownAttack:R.oppAttack;},r0),
+    m('Index','id','Defense index',(g,s)=>{const R=computeReport(g); return s==='own'?R.ownDefend:R.oppDefend;},r0),
+    m('Index','is','Set pieces index',(g,s)=>{const R=computeReport(g); return s==='own'?R.ownSet:R.oppSet;},r0),
+    m('Index','sh','Share % (by opponent strength)',(g,s)=>computeReport(g).pctWeighted[idx(g,s)],x=>x+'%'),
+    m('Match','goals','Goals',(g,s)=>s==='own'?g.scoreHome:g.scoreAway),
+    m('Match','xg','xG',(g,s)=>calcXG(side(g,s)),x=>x.toFixed(2)),
+    m('Match','poss','Possession %',(g,s)=>{const R=computeReport(g); return s==='own'?R.possOwn:R.possOpp;},x=>x+'%'),
+    m('Match','shots','Shots',(g,s)=>sum(side(g,s),shotKeys)),
+    m('Match','chances','Chances',(g,s)=>sum(side(g,s),['regular_chance','great_chance','goal','goal_ca','highly_dangerous_shot','certain_goal_shot'])),
+    m('Match','pass','Passes',(g,s)=>passes(g,s).att,r0),
+    m('Match','passacc','Pass accuracy %',(g,s)=>passes(g,s).acc,x=>x.toFixed(1)+'%')
+  ];
+  STATS.forEach(st=>{
+    const time = st.key.endsWith('_poss');
+    list.push(m('Statistics','s_'+st.key, time? st.label.replace(' — time (mm.ss)',' — time') : st.label,
+      (g,s)=> time? v(side(g,s),st.key)*61 : v(side(g,s),st.key), time? fmtSec : null));
+  });
+  EXTRA_FIELDS.forEach(f=> list.push(m('Additional','x_'+f.key, f.label, (g,s)=>Number((g.extra||{})[f.key+'_'+s])||0)));
+  return list;
+}
+const ccPicked = { games:new Set(), metrics:new Set(['w']) };
+function ccGamesSorted(){ return STATE.games.slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')); }
+function ccOpp(g){ const o = STATE.opponents.find(x=>x.id===g.opponentId); return o? o.name : '?'; }
+function ccRenderPicker(){
+  document.getElementById('ccGames').innerHTML = ccGamesSorted().reverse().map(g=>
+    `<label><input type="checkbox" value="${g.id}" ${ccPicked.games.has(String(g.id))?'checked':''}>
+     <span>${nrEsc(ccOpp(g))} (${g.scoreHome}-${g.scoreAway}) · ${fmtDateDMY(g.date)||'no date'}${g.competition?' · '+nrEsc(g.competition):''}</span></label>`
+  ).join('') || '<div>No games played yet.</div>';
+  let group = '';
+  document.getElementById('ccMetrics').innerHTML = ccMetricList().map(x=>{
+    const head = x.group!==group? `<div class="cc-group">${group=x.group}</div>` : '';
+    return head+`<label><input type="checkbox" value="${x.id}" ${ccPicked.metrics.has(x.id)?'checked':''}><span>${x.label}</span></label>`;
+  }).join('');
+}
+['ccGames','ccMetrics'].forEach(id=>{
+  document.getElementById(id).addEventListener('change', e=>{
+    const set = id==='ccGames'? ccPicked.games : ccPicked.metrics;
+    if(e.target.checked) set.add(e.target.value); else set.delete(e.target.value);
+  });
+});
+function ccSelectGames(mode){
+  const all = ccGamesSorted();
+  const chosen = mode==='all'? all : mode==='last5'? all.slice(-5) : [];
+  ccPicked.games = new Set(chosen.map(g=>String(g.id)));
+  ccRenderPicker();
+}
+function ccDraw(){
+  const games = ccGamesSorted().filter(g=>ccPicked.games.has(String(g.id)));
+  const metrics = ccMetricList().filter(x=>ccPicked.metrics.has(x.id));
+  if(!games.length || !metrics.length){ alert('Pick at least one match and one value.'); return; }
+  const choice = document.getElementById('ccSide').value;
+  const sides = choice==='both'? ['own','opp'] : [choice];
+  const us = nrEsc(STATE.ownTeam.name||'Us');
+  const legend = sides.map(s=> s==='own'? `<span style="color:var(--blue);">■ ${us}</span>` : `<span style="color:var(--gray);">■ Opponent</span>`).join(' &nbsp; ');
+  const charts = metrics.map(x=>{
+    const data = games.map(g=>({g, vals:sides.map(s=>x.get(g,s))}));
+    const max = Math.max(1, ...data.flatMap(d=>d.vals.map(Math.abs)));
+    const avg = sides.map((s,i)=>{
+      const a = data.reduce((t,d)=>t+d.vals[i],0)/data.length;
+      return `${s==='own'?us:'Opponent'} ${x.fmt(Math.round(a*10)/10)}`;
+    }).join(' · ');
+    const rows = data.map(d=>`<div class="cc-row">
+      <div class="cc-name">${nrEsc(ccOpp(d.g))} (${d.g.scoreHome}-${d.g.scoreAway})<small>${fmtDateDMY(d.g.date)}</small></div>
+      <div>${sides.map((s,i)=>`<div class="cc-bar"><div class="cc-track"><div class="${s==='own'?'cc-a':'cc-b'}" style="width:${Math.abs(d.vals[i])/max*100}%; background:var(${s==='own'?'--blue':'--gray'});"></div></div><span>${x.fmt(d.vals[i])}</span></div>`).join('')}</div>
+    </div>`).join('');
+    return `<div class="bcard cc-chart"><div class="lbl">${x.label.toUpperCase()}</div>${rows}<div class="sub2" style="margin:8px 0 0;">Average: ${avg}</div></div>`;
+  }).join('');
+  document.getElementById('customWrap').innerHTML = `<div class="dark-page">
+    <h2>Selected Matches</h2>
+    <div class="sub2">${games.length} matches &nbsp; ${legend}</div>
+    ${charts}
+  </div>`;
+}
+document.querySelector('.tab[data-view="mychart"]').addEventListener('click', ccRenderPicker);
 
 /* ============== EXPORT: PDF (print, light theme) & JPEG ============== */
 function exportPDF(elId){
